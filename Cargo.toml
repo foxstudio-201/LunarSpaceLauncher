@@ -1,0 +1,16 @@
+[package]
+name = "xyo-launcher"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+codegen-units = 1
+
+[dependencies]
+resvg = { version = "0.51.0", default-features = false }
