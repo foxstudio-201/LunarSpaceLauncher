@@ -1,0 +1,26 @@
+{
+  "revision": "83ba9f8d7ad9eb6ccebeb821a063f9fa7effbfe5",
+  "files": {
+    "java.base/share/native/libverify/check_code.c": "a7fd404298fd034181457498774ddae44d67ce6e414dfe48f45838ab3f76e8ab",
+    "java.base/share/native/libverify/opcodes.in_out": "a607fb99d1aaaf47963f81046622e052c1aca1f66039a291e3d4cf6f6d2e4851",
+    "java.base/share/native/libjava/jni_util.h": "74fcbeaaf10a95d3025d16da442157d21ac097971972564e643709270e01e02d",
+    "java.base/unix/native/libjava/jni_util_md.h": "265ca84a705d51ca1242d9f5a3575b232b6ddcb118541820f9d201c4ed7858a1",
+    "hotspot/share/include/jvm.h": "3c05d34ab7ea5a6299903c55a748a938624f8c74c804cc5e3a032def5e7afb2f",
+    "hotspot/os/posix/include/jvm_md.h": "cf41b82040434bd667839b59c1818d04a1ba558eb6d68129ec001b979c6e40ef",
+    "java.base/share/native/libjava/jlong.h": "615acf5c8420f6c8f9a705723f84c766b4c207c4482191546c5b657a88caa712",
+    "java.base/unix/native/libjava/jlong_md.h": "0288abc078d459dbdc1087b69c60c517c00d88f3464feea494478a19233edbb2",
+    "hotspot/share/include/jvm_constants.h": "ce410aacae10048496dc186ddcefeb8e552b6277f174934b9309c82691bd8da7",
+    "hotspot/share/include/jvm_io.h": "5ce03c8472d1a2409893e540d578e96b3949ca0fb6b3dab0c0fe91c57172e927",
+    "java.management/share/native/libmanagement/ClassLoadingImpl.c": "ac0c69f076ee00bac3d5e9403cef4abce1baaf9baf0fbd639bf761e07f5513e3",
+    "java.management/share/native/libmanagement/GarbageCollectorImpl.c": "cc515a9a022d1e571c7d8771dc02490cc3cfae34574eed1857e10d089ccf561c",
+    "java.management/share/native/libmanagement/HotspotThread.c": "524e94cf73dd72b71fed8ef7d6f6225f0f433bd3a99cd25b6acbf6a532cf15e0",
+    "java.management/share/native/libmanagement/MemoryImpl.c": "b59ba9c8ff5de7d9e9dd22f242fc8922ba18495b9d5ec52a39679192709464fc",
+    "java.management/share/native/libmanagement/MemoryManagerImpl.c": "acf1a259cef00fa151538fd14721f19b2601a9b6d80cb82dfd2494ac21d59114",
+    "java.management/share/native/libmanagement/MemoryPoolImpl.c": "3abd6c0d3df135f0a96040aaf36905726a84debe83b05d7d621717b4e41c0b64",
+    "java.management/share/native/libmanagement/ThreadImpl.c": "85e75ebe2e6afc86cb3938e5284e2f176dfb5e9f2bcfd472cba304bb564c139f",
+    "java.management/share/native/libmanagement/VMManagementImpl.c": "d50041ac35849ea61efe76ad15a20a3cecbd3378222296f24741a0940666b84c",
+    "java.management/share/native/libmanagement/management.c": "34546b95ca261d42d0d22be4c795fd15d3406b98115fbfe2567275eabfe5a884",
+    "java.management/share/native/libmanagement/management.h": "d61616a76fd9e68b94f923e9a22ad25f743e17a582e19354875b65001e37a8dc",
+    "hotspot/share/include/jmm.h": "26ee96072bbdb6da65f966bd0c0ae3f9f9ce2ae91cf92e48d965cf05bfa015f6"
+  }
+}

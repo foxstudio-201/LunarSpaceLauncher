@@ -7,7 +7,7 @@ static const NSInteger Lookahead = 4;
 
 static UIImage *ReadFrame(NSInteger number) {
     NSString *name = [NSString stringWithFormat:@"frame_%03ld",(long)number];
-    NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"splash"];
+    NSString *path = [XyoResources() pathForResource:name ofType:@"jpg" inDirectory:@"splash"];
     return path ? [[UIImage imageWithContentsOfFile:path] imageByPreparingForDisplay] : nil;
 }
 

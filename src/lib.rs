@@ -1,52 +1,74 @@
+mod catalog;
 mod icons;
+#[cfg(feature = "bedrock")]
+mod bedrock;
 use std::ffi::{c_char, c_void, CString};
 
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
-    Library,
-    Versions,
-    Home,
-    Settings,
-    Studio,
+    Home = 0,
+    Versions = 1,
+    Settings = 2,
+    Accounts = 3,
+    #[cfg(feature = "bedrock")]
+    Bedrock = 4,
+    InstanceLog = 10,
+    InstanceMods = 11,
+    InstanceShaders = 12,
+    InstanceResourcepacks = 13,
+    InstanceSettings = 14,
 }
 
 use Page::*;
-const PAGES: [(Page, &str, &str); 5] = [
-    (Library, "Thư viện", "bookmarks"),
-    (Versions, "Phiên bản", "stack"),
+
+const LAUNCHER_TABS: &[(Page, &str, &str)] = &[
     (Home, "Trang chủ", "house"),
-    (Settings, "Cài đặt", "sliders-horizontal"),
-    (Studio, "XyoStudio", "info"),
+    #[cfg(feature = "bedrock")]
+    (Bedrock, "Minecraft Bedrock", "cube"),
+    (Versions, "Danh sách instance", "stack"),
 ];
 
-struct Release {
-    id: &'static str,
-    title: &'static str,
-    icon: &'static str,
-}
-
-const RELEASES: [Release; 3] = [
-    Release {
-        id: "1.21.1",
-        title: "Tricky Trials",
-        icon: "cube",
-    },
-    Release {
-        id: "1.20.1",
-        title: "Trails & Tales",
-        icon: "leaf",
-    },
-    Release {
-        id: "1.19.4",
-        title: "The Wild Update",
-        icon: "mountains",
-    },
+const INSTANCE_TABS: [(Page, &str, &str); 6] = [
+    (Home, "Trang chủ", "house"),
+    (InstanceLog, "Console Log", "terminal-window"),
+    (InstanceMods, "Mod", "puzzle-piece"),
+    (InstanceShaders, "Shader Pack", "sparkle"),
+    (InstanceResourcepacks, "Resource Pack", "package"),
+    (InstanceSettings, "Cài đặt instance", "sliders-horizontal"),
 ];
 
-const PICK: u32 = 100;
-const BOOKMARK: u32 = 200;
 const MOTION: u32 = 201;
+
+impl Page {
+    fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Home),
+            1 => Some(Versions),
+            2 => Some(Settings),
+            3 => Some(Accounts),
+            #[cfg(feature = "bedrock")]
+            4 => Some(Bedrock),
+            10 => Some(InstanceLog),
+            11 => Some(InstanceMods),
+            12 => Some(InstanceShaders),
+            13 => Some(InstanceResourcepacks),
+            14 => Some(InstanceSettings),
+            _ => None,
+        }
+    }
+
+    fn is_instance(self) -> bool {
+        matches!(
+            self,
+            InstanceLog
+                | InstanceMods
+                | InstanceShaders
+                | InstanceResourcepacks
+                | InstanceSettings
+        )
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -61,12 +83,8 @@ pub struct State {
 pub extern "C" fn xyo_start(release: u32, bookmarks: u32, reduced_motion: u32) -> State {
     State {
         page: Home as u32,
-        release: if release < RELEASES.len() as u32 {
-            release
-        } else {
-            0
-        },
-        bookmarks: bookmarks & ((1 << RELEASES.len()) - 1),
+        release: if release < 3 { release } else { 0 },
+        bookmarks: bookmarks & 7,
         reduced_motion: u32::from(reduced_motion != 0),
     }
 }
@@ -74,12 +92,7 @@ pub extern "C" fn xyo_start(release: u32, bookmarks: u32, reduced_motion: u32) -
 #[no_mangle]
 pub extern "C" fn xyo_activate(mut state: State, action: u32) -> State {
     match action {
-        n if n < PAGES.len() as u32 => state.page = n,
-        n if (PICK..PICK + RELEASES.len() as u32).contains(&n) => {
-            state.release = n - PICK;
-            state.page = Home as u32;
-        }
-        BOOKMARK if state.release < RELEASES.len() as u32 => state.bookmarks ^= 1 << state.release,
+        n if Page::from_u32(n).is_some() => state.page = n,
         MOTION => state.reduced_motion ^= 1,
         _ => {}
     }
@@ -89,6 +102,7 @@ pub extern "C" fn xyo_activate(mut state: State, action: u32) -> State {
 // The native visitor consumes all strings synchronously and copies them into UIKit.
 pub type Visitor =
     extern "C" fn(*mut c_void, u32, u32, *const c_char, *const c_char, *const c_char);
+
 #[repr(u32)]
 enum Kind {
     Tab,
@@ -96,9 +110,13 @@ enum Kind {
     Hero,
     Section,
     Row,
+    // Reserved ABI slot from the original native renderer.
+    #[allow(dead_code)]
     Primary,
     Developer,
+    #[allow(dead_code)]
     Note,
+    Panel,
 }
 use Kind::*;
 
@@ -109,98 +127,50 @@ struct Screen<'a> {
 
 impl Screen<'_> {
     fn draw(&mut self) {
-        let page = PAGES
-            .get(self.state.page as usize)
-            .map(|p| p.0)
-            .unwrap_or(Home);
-        for (tab, label, icon) in PAGES {
+        let page = Page::from_u32(self.state.page).unwrap_or(Home);
+        let tabs: &[(Page, &str, &str)] = if page.is_instance() {
+            &INSTANCE_TABS
+        } else {
+            LAUNCHER_TABS
+        };
+        for &(tab, label, icon) in tabs {
             (self.emit)(Tab, tab as u32, label, "", icon);
         }
-        let selected = self.state.release as usize;
-        let release = &RELEASES[selected];
-        match page {
-            Home => {
-                (self.emit)(Heading, 0, "Xyo Launcher", "", "");
-                (self.emit)(Hero, 0, "Minecraft", "Java Edition", "");
-                (self.emit)(Section, 0, "Phiên bản đang chọn", "", "");
-                self.release_row(selected, true);
-                (self.emit)(Primary, Versions as u32, "Chọn phiên bản", "", "stack");
-                let saved = self.state.bookmarks & (1 << selected) != 0;
-                let (title, icon) = if saved {
-                    ("Bỏ lưu phiên bản", "minus-circle")
-                } else {
-                    ("Lưu vào thư viện", "bookmark-simple")
-                };
-                (self.emit)(Row, BOOKMARK, title, release.id, icon);
-            }
-            Versions => {
-                (self.emit)(Heading, 0, "Phiên bản", "", "");
-                (self.emit)(
-                    Note,
-                    0,
-                    "Chọn phiên bản để hiển thị trên trang chủ.",
-                    "",
-                    "",
-                );
-                for index in 0..RELEASES.len() {
-                    self.release_row(index, false);
-                }
-            }
-            Library => {
-                (self.emit)(Heading, 0, "Thư viện", "", "");
-                if self.state.bookmarks == 0 {
-                    (self.emit)(Note, 0, "Thư viện trống. Chọn một phiên bản rồi nhấn “Lưu vào thư viện” trên trang chủ.", "", "");
-                    (self.emit)(Primary, Versions as u32, "Xem phiên bản", "", "stack");
-                } else {
-                    (self.emit)(Section, 0, "Phiên bản đã lưu", "", "");
-                    for index in 0..RELEASES.len() {
-                        if self.state.bookmarks & (1 << index) != 0 {
-                            self.release_row(index, false);
-                        }
-                    }
-                }
-            }
-            Settings => {
-                (self.emit)(Heading, 0, "Cài đặt", "", "");
-                (self.emit)(Section, 0, "Giao diện", "", "");
-                let value = if self.state.reduced_motion != 0 {
-                    "Đã bật"
-                } else {
-                    "Theo cài đặt iPhone"
-                };
-                (self.emit)(Row, MOTION, "Giảm chuyển động", value, "person-simple-walk");
-                (self.emit)(Row, Studio as u32, "Nhà phát triển", "XyoStudio", "info");
-            }
-            Studio => {
-                (self.emit)(Heading, 0, "Nhà phát triển", "", "");
-                (self.emit)(
-                    Developer,
-                    0,
-                    "XyoStudio",
-                    "Xyo Launcher cho Minecraft Java Edition trên iPhone.",
-                    "",
-                );
-                (self.emit)(Section, 0, "Thông tin ứng dụng", "", "");
-                (self.emit)(
-                    Note,
-                    0,
-                    concat!("Xyo Launcher  ·  ", env!("CARGO_PKG_VERSION")),
-                    "",
-                    "",
-                );
-            }
-        }
-    }
-
-    fn release_row(&mut self, index: usize, home: bool) {
-        let release = &RELEASES[index];
-        let action = if home {
-            Versions as u32
-        } else {
-            PICK + index as u32
+        let heading = match page {
+            Home => "Xyo Launcher",
+            Versions => "Danh sách instance",
+            Settings => "Cài đặt",
+            Accounts => "Tài khoản",
+            #[cfg(feature = "bedrock")]
+            Bedrock => "Minecraft Bedrock",
+            InstanceLog => "Console Log",
+            InstanceMods => "Mod",
+            InstanceShaders => "Shader Pack",
+            InstanceResourcepacks => "Resource Pack",
+            InstanceSettings => "Cài đặt instance",
         };
-        let title = format!("Minecraft {}", release.id);
-        (self.emit)(Row, action, &title, release.title, release.icon);
+        (self.emit)(Heading, page as u32, heading, "", "");
+        if page == Home {
+            (self.emit)(Hero, 0, "Minecraft", "Java Edition", "");
+        } else {
+            (self.emit)(Panel, page as u32, "", "", "");
+        }
+        if page == Settings {
+            let value = if self.state.reduced_motion != 0 {
+                "Đã bật"
+            } else {
+                "Theo cài đặt iPhone"
+            };
+            (self.emit)(Section, 0, "Giao diện", "", "");
+            (self.emit)(Row, MOTION, "Giảm chuyển động", value, "person-simple-walk");
+            (self.emit)(
+                Developer,
+                0,
+                "XyoStudio",
+                concat!("Xyo Launcher · ", env!("CARGO_PKG_VERSION")),
+                "",
+            );
+        }
     }
 }
 
@@ -219,7 +189,7 @@ pub extern "C" fn xyo_render(state: State, context: *mut c_void, visitor: Visito
         );
     };
     let state = State {
-        page: state.page,
+        page: Page::from_u32(state.page).map_or(Home as u32, |p| p as u32),
         ..xyo_start(state.release, state.bookmarks, state.reduced_motion)
     };
     Screen {
@@ -232,22 +202,13 @@ pub extern "C" fn xyo_render(state: State, context: *mut c_void, visitor: Visito
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn choose_save_reopen_and_remove() {
-        let state = xyo_activate(xyo_start(0, 0, 0), PICK + 1);
-        assert_eq!(state.page, Home as u32);
-        assert_eq!(state.release, 1);
-        let saved = xyo_activate(state, BOOKMARK);
-        let reopened = xyo_start(saved.release, saved.bookmarks, 0);
-        assert_eq!(reopened.bookmarks, 2);
-        assert_eq!(xyo_activate(reopened, BOOKMARK).bookmarks, 0);
-    }
 
     #[test]
-    fn all_sections_render_and_restored_values_are_bounded() {
+    fn launcher_and_instance_modes_render_expected_tabs() {
         let state = xyo_start(u32::MAX, u32::MAX, 0);
         assert_eq!((state.release, state.bookmarks), (0, 7));
-        for (page, _, _) in PAGES {
+
+        for &(page, _, _) in LAUNCHER_TABS {
             let mut tabs = 0;
             let mut headings = 0;
             let mut emit = |kind, _, _: &str, _: &str, _: &str| match kind {
@@ -260,8 +221,41 @@ mod tests {
                 emit: &mut emit,
             }
             .draw();
-            assert_eq!((tabs, headings), (5, 1));
+            assert_eq!((tabs, headings), (LAUNCHER_TABS.len(), 1));
         }
+
+        for page in [Settings, Accounts] {
+            let mut tabs = 0;
+            let mut headings = 0;
+            let mut emit = |kind, _, _: &str, _: &str, _: &str| match kind {
+                Tab => tabs += 1,
+                Heading => headings += 1,
+                _ => {}
+            };
+            Screen {
+                state: xyo_activate(state, page as u32),
+                emit: &mut emit,
+            }
+            .draw();
+            assert_eq!((tabs, headings), (LAUNCHER_TABS.len(), 1));
+        }
+
+        for (page, _, _) in INSTANCE_TABS.iter().skip(1) {
+            let mut tabs = 0;
+            let mut headings = 0;
+            let mut emit = |kind, _, _: &str, _: &str, _: &str| match kind {
+                Tab => tabs += 1,
+                Heading => headings += 1,
+                _ => {}
+            };
+            Screen {
+                state: xyo_activate(state, *page as u32),
+                emit: &mut emit,
+            }
+            .draw();
+            assert_eq!((tabs, headings), (6, 1));
+        }
+
         assert_eq!(xyo_activate(state, MOTION).reduced_motion, 1);
     }
 }

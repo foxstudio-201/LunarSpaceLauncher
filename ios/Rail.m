@@ -9,6 +9,8 @@ static UIColor *Color(unsigned hex) {
 @implementation XyoRail {
     NSMutableArray<UIButton *> *_buttons;
     NSMutableArray<UIImageView *> *_icons;
+    NSMutableArray<NSDictionary *> *_currentSpecs;
+    NSMutableArray<NSDictionary *> *_pendingSpecs;
     UIView *_bar;
     CAShapeLayer *_cutout;
     CAGradientLayer *_bubble;
@@ -20,7 +22,10 @@ static UIColor *Color(unsigned hex) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self=[super initWithFrame:frame])) {
-        _buttons=[NSMutableArray array]; _icons=[NSMutableArray array];
+        _buttons=[NSMutableArray array];
+        _icons=[NSMutableArray array];
+        _currentSpecs=[NSMutableArray array];
+        _pendingSpecs=[NSMutableArray array];
         _bar=[UIView new]; _bar.userInteractionEnabled=NO;
         _bar.layer.cornerCurve=kCACornerCurveContinuous;
         _cutout=[CAShapeLayer layer]; _cutout.fillRule=kCAFillRuleEvenOdd; _bar.layer.mask=_cutout;
@@ -43,41 +48,76 @@ static UIColor *Color(unsigned hex) {
     _bar.layer.borderWidth=.65;
     _bubble.colors=dark?@[(id)Color(0xB7A4FF).CGColor,(id)Color(0x7DB4FF).CGColor,(id)Color(0xA5F2D3).CGColor]:
                         @[(id)Color(0x7B61FF).CGColor,(id)Color(0x3D8BFF).CGColor,(id)Color(0x1FB89A).CGColor];
-    for (UIButton *b in _buttons) {
-        BOOL active=b.tag==_selected;
-        _icons[b.tag].tintColor=active?Color(dark?0x11142D:0xFFFFFF):Color(dark?0xB9B9D6:0x655F7D);
+    for (NSUInteger i=0; i<_buttons.count; i++) {
+        BOOL active=((NSInteger)i==_selected);
+        _icons[i].tintColor=active?Color(dark?0x11142D:0xFFFFFF):Color(dark?0xB9B9D6:0x655F7D);
     }
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)prev {
     [super traitCollectionDidChange:prev]; [self colors]; [self setNeedsLayout];
 }
-- (void)addTab:(NSInteger)index label:(NSString *)label symbol:(NSString *)symbol {
-    if (index<_buttons.count) return;
-    UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
-    button.tag=index; button.accessibilityLabel=label;
-    button.accessibilityIdentifier=[NSString stringWithFormat:@"nav-%ld",(long)index];
-    [button addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
-    [self addSubview:button]; [_buttons addObject:button];
-    UIImageView *icon=[[UIImageView alloc] initWithImage:XyoIcon(symbol,30,self.traitCollection)];
-    icon.contentMode=UIViewContentModeScaleAspectFit; icon.isAccessibilityElement=NO;
-    [button addSubview:icon]; [_icons addObject:icon];
+- (void)beginTabs {
+    [_pendingSpecs removeAllObjects];
 }
-- (void)tap:(UIButton *)sender { if (self.onSelect) self.onSelect(sender.tag); }
-- (void)selectTab:(NSInteger)index animated:(BOOL)animated {
-    BOOL moving=animated && _initialized && _selected!=index && !UIAccessibilityIsReduceMotionEnabled();
+- (void)addTab:(NSInteger)action label:(NSString *)label symbol:(NSString *)symbol {
+    [_pendingSpecs addObject:@{@"action":@(action), @"label":label?:@"", @"symbol":symbol?:@""}];
+}
+- (NSArray<NSNumber *> *)tabActions {
+    NSMutableArray<NSNumber *> *actions=[NSMutableArray arrayWithCapacity:_currentSpecs.count];
+    for (NSDictionary *spec in _currentSpecs) [actions addObject:spec[@"action"]];
+    return actions;
+}
+- (void)rebuildButtons {
+    for (UIButton *b in _buttons) [b removeFromSuperview];
+    [_buttons removeAllObjects];
+    [_icons removeAllObjects];
+    for (NSUInteger i=0; i<_currentSpecs.count; i++) {
+        NSDictionary *spec=_currentSpecs[i];
+        NSInteger action=[spec[@"action"] integerValue];
+        UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
+        button.tag=action;
+        button.accessibilityLabel=spec[@"label"];
+        button.accessibilityIdentifier=[NSString stringWithFormat:@"nav-%ld",(long)action];
+        [button addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:button]; [_buttons addObject:button];
+        UIImageView *icon=[[UIImageView alloc] initWithImage:XyoIcon(spec[@"symbol"],30,self.traitCollection)];
+        icon.contentMode=UIViewContentModeScaleAspectFit; icon.isAccessibilityElement=NO;
+        [button addSubview:icon]; [_icons addObject:icon];
+    }
+}
+- (void)commitTabsSelecting:(NSInteger)action animated:(BOOL)animated {
+    BOOL structureChanged=![_currentSpecs isEqualToArray:_pendingSpecs];
+    if (structureChanged) {
+        _currentSpecs=[_pendingSpecs mutableCopy];
+        [self rebuildButtons];
+    }
+    NSInteger index=NSNotFound;
+    for (NSUInteger i=0; i<_currentSpecs.count; i++) {
+        if ([_currentSpecs[i][@"action"] integerValue]==action) { index=(NSInteger)i; break; }
+    }
+    BOOL moving=animated && _initialized && !structureChanged && _selected!=index && _selected!=NSNotFound && index!=NSNotFound && !UIAccessibilityIsReduceMotionEnabled();
     _selected=index;
-    for (UIButton *b in _buttons) {
-        BOOL selected=b.tag==index;
-        b.accessibilityTraits=UIAccessibilityTraitButton | (selected?UIAccessibilityTraitSelected:0);
+    for (NSUInteger i=0; i<_buttons.count; i++) {
+        BOOL selected=(index!=NSNotFound && (NSInteger)i==index);
+        _buttons[i].accessibilityTraits=UIAccessibilityTraitButton | (selected?UIAccessibilityTraitSelected:0);
     }
     [self colors];
     if (!moving) {
-        [_clock invalidate]; _clock=nil; _position=index; _velocity=0;
+        [_clock invalidate]; _clock=nil; _position=(index==NSNotFound?0:index); _velocity=0;
         [_iconAnimator stopAnimation:YES]; _iconAnimator=nil;
-        [UIView performWithoutAnimation:^{ [self placeIcons]; }];
+        [self layoutIfNeeded];
+        [UIView performWithoutAnimation:^{
+            [self layoutBubble];
+            [self placeIcons];
+        }];
+        if (structureChanged && animated && !UIAccessibilityIsReduceMotionEnabled()) {
+            self.alpha=0.82;
+            [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+                self.alpha=1.0;
+            } completion:nil];
+        }
     } else {
         UICubicTimingParameters *spring=[[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(.34,1.45) controlPoint2:CGPointMake(.64,1)];
-        // Capture the in-flight presentation positions before retargeting a rapid tap.
         if (_iconAnimator.running) {
             [_iconAnimator stopAnimation:NO];
             [_iconAnimator finishAnimationAtPosition:UIViewAnimatingPositionCurrent];
@@ -95,8 +135,8 @@ static UIColor *Color(unsigned hex) {
     }
     _initialized=YES; [self setNeedsLayout];
 }
+- (void)tap:(UIButton *)sender { if (self.onSelect) self.onSelect(sender.tag); }
 - (void)step:(CADisplayLink *)sender {
-    // Position is in tab slots; the original spring constants assume 60 steps/s.
     _velocity+=(_selected-_position)*.16-_velocity*.42;
     _position+=_velocity;
     if (UIAccessibilityIsReduceMotionEnabled() || (fabs(_selected-_position)<.004 && fabs(_velocity)<.004)) {
@@ -105,38 +145,55 @@ static UIColor *Color(unsigned hex) {
     [self layoutBubble];
 }
 - (CGFloat)scale {
-    return MIN(1,MIN(self.bounds.size.width/120., self.bounds.size.height/350.));
+    CGFloat minH=MAX(140., _buttons.count*62.);
+    return MIN(1,MIN(self.bounds.size.width/120., self.bounds.size.height/minH));
 }
 - (CGFloat)slot {
     return _buttons.count ? (self.bounds.size.height-28*self.scale)/_buttons.count : 0;
 }
+- (CGFloat)bubbleRadius {
+    CGFloat s=self.scale, slot=self.slot;
+    return MIN(31*s, MAX(18*s, slot*0.44));
+}
 - (void)layoutBubble {
     CGFloat s=self.scale;
-    if (s<=0) return;
-    CGFloat edge=84*s, x=edge+4*s, y=14*s+(_position+.5)*self.slot, gap=42*s, r=31*s;
+    if (s<=0 || !_buttons.count) return;
+    CGFloat edge=84*s;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     _bar.frame=CGRectMake(0,0,edge,self.bounds.size.height);
     _bar.layer.cornerRadius=28*s;
     UIBezierPath *p=[UIBezierPath bezierPathWithRect:_bar.bounds];
-    [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-gap,y-gap,2*gap,2*gap)]];
+    if (_selected==NSNotFound) {
+        _bubble.hidden=YES;
+    } else {
+        _bubble.hidden=NO;
+        CGFloat x=edge+4*s, y=14*s+(_position+.5)*self.slot;
+        CGFloat r=self.bubbleRadius, gap=r+11*s;
+        [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-gap,y-gap,2*gap,2*gap)]];
+        _bubble.frame=CGRectMake(x-r,y-r,2*r,2*r); _bubble.cornerRadius=r;
+        _bubble.shadowPath=[UIBezierPath bezierPathWithOvalInRect:_bubble.bounds].CGPath;
+    }
     _cutout.frame=_bar.bounds; _cutout.path=p.CGPath;
-    _bubble.frame=CGRectMake(x-r,y-r,2*r,2*r); _bubble.cornerRadius=r;
-    _bubble.shadowPath=[UIBezierPath bezierPathWithOvalInRect:_bubble.bounds].CGPath;
     [CATransaction commit];
 }
 - (void)placeIcons {
     CGFloat s=self.scale;
-    for (UIButton *b in _buttons) {
-        BOOL active=b.tag==_selected;
+    if (s<=0) return;
+    CGFloat r=self.bubbleRadius;
+    CGFloat iconSide=MIN(30*s, r*1.12);
+    for (NSUInteger i=0; i<_buttons.count; i++) {
+        UIButton *b=_buttons[i];
+        BOOL active=((NSInteger)i==_selected);
         CGFloat dy=b.bounds.size.height/2;
-        UIImageView *icon=_icons[b.tag]; icon.bounds=CGRectMake(0,0,30*s,30*s);
+        UIImageView *icon=_icons[i];
+        icon.bounds=CGRectMake(0,0,iconSide,iconSide);
         icon.center=CGPointMake((active?88:42)*s,dy);
     }
 }
 - (void)layoutSubviews {
     [super layoutSubviews]; [self layoutBubble];
-    for (UIButton *b in _buttons) {
-        b.frame=CGRectMake(0,14*self.scale+b.tag*self.slot,self.bounds.size.width,self.slot);
+    for (NSUInteger i=0; i<_buttons.count; i++) {
+        _buttons[i].frame=CGRectMake(0,14*self.scale+i*self.slot,self.bounds.size.width,self.slot);
     }
     [self placeIcons];
 }
